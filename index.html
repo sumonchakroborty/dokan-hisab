@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#5546d7"><title>রঙিন দোকান হিসাব</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;600;700&display=swap');
+:root{font-family:"Hind Siliguri",system-ui,sans-serif;color:#202044;background:#f5f5ff}
+*{box-sizing:border-box}body{margin:0}[hidden]{display:none!important}
+header{background:linear-gradient(115deg,#5546d7,#8a55e8 55%,#ec65a7);color:#fff;padding:20px 16px 26px;border-radius:0 0 26px 26px;text-align:center}
+h1{font-size:22px;margin:0}#status{font-size:13px;margin:4px 0 0}
+main{max-width:820px;margin:auto;padding:12px 14px 30px}
+.panel{background:#fff;border:1px solid #ecebfa;border-radius:18px;padding:15px;margin-top:12px}
+h2{font-size:17px;margin:0 0 10px}
+.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-top:12px}
+.stat{border-radius:17px;padding:13px;color:#fff;font-size:13px}.stat strong{display:block;font-size:22px}
+label{display:block;font-size:13px;color:#66627f;margin-top:8px}
+input,select{width:100%;border:1px solid #dddaf0;border-radius:11px;padding:11px;font:inherit;background:#fbfaff}
+button{border:0;border-radius:12px;padding:11px 14px;font:inherit;font-weight:600;cursor:pointer;background:#eeeaff;color:#4a38ad}
+.primary{background:#5948d7;color:#fff;width:100%;margin-top:12px}.warn{background:#fff0f1;color:#b0304e}
+table{width:100%;border-collapse:collapse;font-size:13px}td{padding:9px 4px;border-bottom:1px solid #f0eff7}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+@media(min-width:650px){.grid{grid-template-columns:repeat(3,1fr)}}
+</style></head>
+<body>
+<header><h1>🧾 আমার দোকানের হিসাব</h1><p id="status" role="status">Gmail দিয়ে সাইন ইন করুন</p></header>
+<main>
+<section class="panel" id="gate"><h2>আপনার হিসাব, আপনার Drive-এ</h2>
+<p>সাইন ইন করলে আপনার Google Drive-এ একটি Sheet তৈরি হবে এবং সব হিসাব সেখানে জমা থাকবে।</p>
+<button class="primary" id="login">Google দিয়ে সাইন ইন</button></section>
+<div id="app" hidden>
+<div class="row"><button id="sync">🔄 সিঙ্ক করুন</button><button id="open">📄 আমার Sheet</button><button id="logout">সাইন আউট</button></div>
+<label for="day">হিসাবের তারিখ</label><input type="date" id="day">
+<section class="grid" id="stats"></section>
+<section class="panel"><h2>নতুন লেনদেন</h2>
+<label for="kind">ধরন</label><select id="kind"><option value="sale">বিক্রয়</option><option value="purchase">মালামাল ক্রয় (নগদ)</option><option value="supplier">সাপ্লায়ার বিল প্রদান</option><option value="expense">অন্যান্য খরচ</option></select>
+<label for="amount">টাকার পরিমাণ</label><input type="number" id="amount" min="0.01" step="0.01" inputmode="decimal">
+<label for="note">বিবরণ</label><input id="note">
+<button class="primary" id="add">হিসাব সংরক্ষণ করুন</button>
+<label for="opening">পূর্বের ক্যাশ (নিজে থেকে আসে; খালি করলে আবার স্বয়ংক্রিয় হবে)</label><input type="number" id="opening" step="0.01"></section>
+<section class="panel"><h2 id="listTitle"></h2><table><tbody id="rows"></tbody></table>
+<div class="row"><button id="export">ব্যাকআপ ডাউনলোড</button><button id="importBtn">ব্যাকআপ ফেরত আনুন</button><button class="warn" id="clear">এই তারিখের লেনদেন মুছুন</button></div>
+<input type="file" id="file" accept=".json" hidden></section>
+</div>
+</main>
+<script src="https://accounts.google.com/gsi/client" async></script>
+<script>
+// এখানে আপনার OAuth Client ID বসান
+const CLIENT_ID='PASTE_CLIENT_ID.apps.googleusercontent.com';
+const SCOPE='https://www.googleapis.com/auth/drive.file';
+const NAME='দোকানের হিসাব (অ্যাপ)';
+const $=id=>document.getElementById(id);
+const labels={sale:'বিক্রয়',purchase:'মালামাল ক্রয়',supplier:'সাপ্লায়ার বিল',expense:'খরচ'};
+const HEAD=['id','তারিখ','ধরন','বিবরণ','টাকা','পরিবর্তনের সময়','মোছা'];
+let token='',email=localStorage.getItem('dokanUser')||'',recs={},client,syncing=false,again=false;
+const money=n=>'৳ '+Number(n||0).toLocaleString('bn-BD',{maximumFractionDigits:2});
+const say=t=>$('status').textContent=t;
+const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const key=()=>'dokan:'+email;
+const load=()=>recs=JSON.parse(localStorage.getItem(key())||'{}');
+const store=()=>localStorage.setItem(key(),JSON.stringify(recs));
+const put=r=>{r.updated=Date.now();recs[r.id]=r};
+const live=()=>Object.values(recs).filter(r=>!r.deleted);
+function show(){$('gate').hidden=!!email;$('app').hidden=!email;if(email){load();render()}}
+function totals(day){
+  const all=live(),dates=[...new Set(all.map(r=>r.date).concat(day))].sort();
+  let cash=0;
+  for(const d of dates){
+    const list=all.filter(r=>r.date===d),o=list.find(r=>r.kind==='opening');
+    const t={sale:0,purchase:0,supplier:0,expense:0,opening:o?o.amount:cash};
+    list.forEach(r=>{if(r.kind!=='opening')t[r.kind]+=r.amount});
+    cash=t.opening+t.sale-t.purchase-t.supplier-t.expense;
+    if(d===day)return{...t,cash};
+  }
+}
+function render(){
+  const day=$('day').value,t=totals(day);
+  const cards=[['পূর্বের ক্যাশ',t.opening,'#0f6fa8'],['বিক্রয়',t.sale,'#08805b'],['মালামাল ক্রয়',t.purchase,'#a9520e'],['সাপ্লায়ার বিল',t.supplier,'#b93a62'],['অন্যান্য খরচ',t.expense,'#8a3f3f'],['আনুমানিক লাভ (বিক্রয়ের ১০%)',t.sale*.1,'#6243c2'],['হাতে ক্যাশ',t.cash,'#273d76']];
+  $('stats').innerHTML=cards.map(c=>`<div class="stat" style="background:${c[2]}">${c[0]}<strong>${money(c[1])}</strong></div>`).join('');
+  $('opening').value=t.opening;
+  $('listTitle').textContent=new Date(day+'T00:00').toLocaleDateString('bn-BD',{dateStyle:'long'})+' তারিখের লেনদেন';
+  $('rows').innerHTML=live().filter(r=>r.date===day&&r.kind!=='opening').map(r=>`<tr><td>${labels[r.kind]}</td><td>${esc(r.note||'—')}</td><td>${money(r.amount)}</td><td><button class="warn" data-id="${esc(r.id)}">মুছুন</button></td></tr>`).join('')||'<tr><td>এই তারিখে কোনো লেনদেন নেই। উপরে যোগ করুন।</td></tr>';
+}
+function changed(){store();render();sync()}
+async function api(url,opt={}){
+  const res=await fetch(url,{...opt,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'}});
+  if(res.status===401){token='';throw Error('সিঙ্ক বোতাম চেপে আবার সাইন ইন করুন')}
+  if(!res.ok)throw Error('Google ত্রুটি '+res.status);
+  return res.json();
+}
+async function sheetId(){
+  let id=localStorage.getItem(key()+':sheet');
+  if(id)return id;
+  const q=encodeURIComponent(`name='${NAME}' and trashed=false`);
+  const found=await api('https://www.googleapis.com/drive/v3/files?q='+q);
+  id=found.files[0]?.id;
+  if(!id)id=(await api('https://sheets.googleapis.com/v4/spreadsheets',{method:'POST',body:JSON.stringify({properties:{title:NAME}})})).spreadsheetId;
+  localStorage.setItem(key()+':sheet',id);
+  return id;
+}
+async function sync(){
+  if(!token){say('ফোনে সংরক্ষিত। Drive-এ পাঠাতে সিঙ্ক করুন');return}
+  if(syncing){again=true;return}
+  syncing=true;say('সিঙ্ক হচ্ছে…');
+  const user=email;
+  try{
+    const base=`https://sheets.googleapis.com/v4/spreadsheets/${await sheetId()}/values/`;
+    const got=await api(base+'A:G?valueRenderOption=UNFORMATTED_VALUE');
+    if(user!==email)throw Error('অ্যাকাউন্ট বদলেছে');
+    (got.values||[]).slice(1).forEach(([id,date,kind,note,amount,updated,del])=>{
+      if(id&&(!recs[id]||recs[id].updated<updated))recs[id]={id,date,kind,note:note||'',amount:Number(amount),updated:Number(updated),deleted:del==='হ্যাঁ'};
+    });
+    store();
+    const values=[HEAD,...Object.values(recs).map(r=>[r.id,r.date,r.kind,r.note,r.amount,r.updated,r.deleted?'হ্যাঁ':''])];
+    await api(base+'A1?valueInputOption=RAW',{method:'PUT',body:JSON.stringify({values})});
+    render();say(email+' • Drive-এ সংরক্ষিত ✓');
+  }catch(e){
+    if(e.message.includes('404'))localStorage.removeItem(key()+':sheet');
+    say('সিঙ্ক হয়নি, হিসাব ফোনে আছে। '+e.message);
+  }
+  syncing=false;
+  if(again){again=false;sync()}
+}
+function signIn(){
+  if(!window.google){say('Google লোড হয়নি। ইন্টারনেট দেখে পাতাটি রিলোড করুন');return}
+  client=client||google.accounts.oauth2.initTokenClient({client_id:CLIENT_ID,scope:SCOPE,callback:async r=>{
+    if(r.error||!google.accounts.oauth2.hasGrantedAllScopes(r,SCOPE)){say('Drive-এর অনুমতি না দিলে ব্যাকআপ হবে না');return}
+    token=r.access_token;
+    try{
+      email=(await api('https://www.googleapis.com/drive/v3/about?fields=user')).user.emailAddress;
+      localStorage.setItem('dokanUser',email);show();sync();
+    }catch(e){say(e.message)}
+  }});
+  client.requestAccessToken();
+}
+const n=new Date();
+$('day').value=new Date(n-n.getTimezoneOffset()*6e4).toISOString().slice(0,10);
+$('day').onchange=()=>{if($('day').value)render()};
+$('login').onclick=signIn;
+$('sync').onclick=()=>token?sync():signIn();
+$('logout').onclick=()=>{localStorage.removeItem('dokanUser');token='';email='';recs={};show();say('সাইন আউট হয়েছে')};
+$('open').onclick=()=>{const id=localStorage.getItem(key()+':sheet');id?window.open('https://docs.google.com/spreadsheets/d/'+id):say('আগে একবার সিঙ্ক করুন')};
+$('add').onclick=()=>{
+  const amount=Number($('amount').value);
+  if(!(amount>0)){say('সঠিক টাকার পরিমাণ লিখুন');return}
+  put({id:crypto.randomUUID(),date:$('day').value,kind:$('kind').value,note:$('note').value.trim(),amount});
+  $('amount').value=$('note').value='';changed();
+};
+$('opening').onchange=()=>{
+  const date=$('day').value,v=$('opening').value;
+  put({id:'open-'+date,date,kind:'opening',note:'',amount:Number(v),deleted:v===''});changed();
+};
+$('rows').onclick=e=>{const r=recs[e.target.dataset.id];if(r&&confirm('এই লেনদেনটি মুছবেন?')){put({...r,deleted:true});changed()}};
+$('clear').onclick=()=>{if(confirm('এই তারিখের সব লেনদেন মুছবেন?')){live().filter(r=>r.date===$('day').value&&r.kind!=='opening').forEach(r=>put({...r,deleted:true}));changed()}};
+$('export').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(recs)],{type:'application/json'}));a.download='dokan-hisab-backup.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)};
+$('importBtn').onclick=()=>$('file').click();
+$('file').onchange=async()=>{
+  try{
+    const data=JSON.parse(await $('file').files[0].text());
+    if(confirm('ফাইলের হিসাব যোগ করবেন?')){
+      for(const[k,v]of Object.entries(data)){
+        if(v.items){ // আগের অ্যাপের ব্যাকআপ
+          if(v.opening)put({id:'open-'+k,date:k,kind:'opening',note:'',amount:Number(v.opening)});
+          v.items.forEach((x,i)=>{if(labels[x.kind])put({id:`old-${k}-${i}`,date:k,kind:x.kind,note:x.note||'',amount:Number(x.amount)})});
+        }else if(v.date&&(labels[v.kind]||v.kind==='opening'))put({...v,amount:Number(v.amount)});
+      }
+      changed();
+    }
+  }catch{say('ফাইলটি পড়া যায়নি')}
+  $('file').value='';
+};
+show();
+</script></body></html>
