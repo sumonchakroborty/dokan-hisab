@@ -2,7 +2,8 @@
 <html lang="bn">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#5546d7"><title>রঙিন দোকান হিসাব</title>
+<meta name="theme-color" content="#5546d7"><link rel="manifest" href="manifest.json"><link rel="icon" href="icon-192.png">
+<title>রঙিন দোকান হিসাব</title>
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;600;700&display=swap');
 :root{font-family:"Hind Siliguri",system-ui,sans-serif;color:#202044;background:#f5f5ff}
@@ -170,4 +171,5 @@ $('file').onchange=async()=>{
   $('file').value='';
 };
 show();
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
 </script></body></html>
