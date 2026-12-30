@@ -39,6 +39,10 @@ table{width:100%;border-collapse:collapse;font-size:13px}td{padding:9px 4px;bord
 <label for="note">বিবরণ</label><input id="note">
 <button class="primary" id="add">হিসাব সংরক্ষণ করুন</button>
 <label for="opening">পূর্বের ক্যাশ (নিজে থেকে আসে; খালি করলে আবার স্বয়ংক্রিয় হবে)</label><input type="number" id="opening" step="0.01"></section>
+<section class="panel"><h2>📊 মাসিক হিসাব</h2>
+<label for="month">মাস</label><input type="month" id="month">
+<section class="grid" id="mstats"></section>
+<div style="overflow-x:auto"><table><thead><tr><td>তারিখ</td><td>বিক্রয়</td><td>খরচ</td><td>নিট লাভ</td></tr></thead><tbody id="mrows"></tbody></table></div></section>
 <section class="panel"><h2 id="listTitle"></h2><table><tbody id="rows"></tbody></table>
 <div class="row"><button id="export">ব্যাকআপ ডাউনলোড</button><button id="importBtn">ব্যাকআপ ফেরত আনুন</button><button class="warn" id="clear">এই তারিখের লেনদেন মুছুন</button></div>
 <input type="file" id="file" accept=".json" hidden></section>
@@ -79,8 +83,23 @@ function render(){
   const cards=[['পূর্বের ক্যাশ',t.opening,'#0f6fa8'],['বিক্রয়',t.sale,'#08805b'],['মালামাল ক্রয়',t.purchase,'#a9520e'],['সাপ্লায়ার বিল',t.supplier,'#b93a62'],['অন্যান্য খরচ',t.expense,'#8a3f3f'],['আনুমানিক লাভ (বিক্রয়ের ১০%)',t.sale*.1,'#6243c2'],['হাতে ক্যাশ',t.cash,'#273d76']];
   $('stats').innerHTML=cards.map(c=>`<div class="stat" style="background:${c[2]}">${c[0]}<strong>${money(c[1])}</strong></div>`).join('');
   $('opening').value=t.opening;
+  renderMonth();
   $('listTitle').textContent=new Date(day+'T00:00').toLocaleDateString('bn-BD',{dateStyle:'long'})+' তারিখের লেনদেন';
   $('rows').innerHTML=live().filter(r=>r.date===day&&r.kind!=='opening').map(r=>`<tr><td>${labels[r.kind]}</td><td>${esc(r.note||'—')}</td><td>${money(r.amount)}</td><td><button class="warn" data-id="${esc(r.id)}">মুছুন</button></td></tr>`).join('')||'<tr><td>এই তারিখে কোনো লেনদেন নেই। উপরে যোগ করুন।</td></tr>';
+}
+function sum(list){
+  const t={sale:0,purchase:0,supplier:0,expense:0};
+  list.forEach(r=>{if(r.kind in t)t[r.kind]+=r.amount});
+  return{...t,income:t.sale*.1,net:t.sale*.1-t.expense};
+}
+function renderMonth(){
+  const m=$('month').value,all=live().filter(r=>r.date.startsWith(m+'-')&&r.kind!=='opening'),t=sum(all);
+  const cards=[['মোট বিক্রয়',t.sale,'#08805b'],['আয় (বিক্রয়ের ১০%)',t.income,'#0f6fa8'],['মোট খরচ',t.expense,'#8a3f3f'],['নিট লাভ (আয় − খরচ)',t.net,'#6243c2'],['মালামাল ক্রয়',t.purchase,'#a9520e'],['সাপ্লায়ার বিল',t.supplier,'#b93a62']];
+  $('mstats').innerHTML=cards.map(c=>`<div class="stat" style="background:${c[2]}">${c[0]}<strong>${money(c[1])}</strong></div>`).join('');
+  $('mrows').innerHTML=[...new Set(all.map(r=>r.date))].sort().map(d=>{
+    const x=sum(all.filter(r=>r.date===d));
+    return`<tr><td>${new Date(d+'T00:00').toLocaleDateString('bn-BD',{day:'numeric',month:'short'})}</td><td>${money(x.sale)}</td><td>${money(x.expense)}</td><td>${money(x.net)}</td></tr>`;
+  }).join('')||'<tr><td colspan="4">এই মাসে কোনো লেনদেন নেই।</td></tr>';
 }
 function changed(){store();render();sync()}
 async function api(url,opt={}){
@@ -136,7 +155,9 @@ function signIn(){
 }
 const n=new Date();
 $('day').value=new Date(n-n.getTimezoneOffset()*6e4).toISOString().slice(0,10);
-$('day').onchange=()=>{if($('day').value)render()};
+$('month').value=$('day').value.slice(0,7);
+$('month').onchange=()=>{if($('month').value)renderMonth()};
+$('day').onchange=()=>{if($('day').value){$('month').value=$('day').value.slice(0,7);render()}};
 $('login').onclick=signIn;
 $('sync').onclick=()=>token?sync():signIn();
 $('logout').onclick=()=>{localStorage.removeItem('dokanUser');token='';email='';recs={};show();say('সাইন আউট হয়েছে')};
