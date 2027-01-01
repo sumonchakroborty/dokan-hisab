@@ -26,13 +26,16 @@ table{width:100%;border-collapse:collapse;font-size:13px}td{padding:9px 4px;bord
 <script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments)}gtag('js',new Date());gtag('config','G-XH7CP5C4L0',{allow_google_signals:false,allow_ad_personalization_signals:false});</script>
 </head>
 <body>
-<header><h1>🧾 আমার দোকানের হিসাব</h1><p id="status" role="status">Gmail দিয়ে সাইন ইন করুন</p></header>
+<header><h1 id="title">🧾 আমার দোকানের হিসাব</h1><p id="status" role="status">Gmail দিয়ে সাইন ইন করুন</p></header>
 <main>
 <section class="panel" id="gate"><h2>আপনার হিসাব, আপনার Drive-এ</h2>
 <p>সাইন ইন করলে আপনার Google Drive-এ একটি Sheet তৈরি হবে এবং সব হিসাব সেখানে জমা থাকবে।</p>
 <button class="primary" id="login">Google দিয়ে সাইন ইন</button></section>
 <div id="app" hidden>
-<div class="row"><button id="sync">🔄 সিঙ্ক করুন</button><button id="open">📄 আমার Sheet</button><button id="logout">সাইন আউট</button></div>
+<section class="panel" id="shopBox" hidden><h2>আপনার দোকানের নাম লিখুন</h2>
+<input id="shopName" maxlength="60" placeholder="যেমন: মা স্টোর" aria-label="দোকানের নাম">
+<button class="primary" id="saveShop">নাম সংরক্ষণ করুন</button></section>
+<div class="row"><button id="sync">🔄 সিঙ্ক করুন</button><button id="open">📄 আমার Sheet</button><button id="rename">✏️ দোকানের নাম</button><button id="logout">সাইন আউট</button></div>
 <label for="day">হিসাবের তারিখ</label><input type="date" id="day">
 <section class="grid" id="stats"></section>
 <section class="panel"><h2>নতুন লেনদেন</h2>
@@ -50,6 +53,7 @@ table{width:100%;border-collapse:collapse;font-size:13px}td{padding:9px 4px;bord
 <input type="file" id="file" accept=".json" hidden></section>
 </div>
 </main>
+<footer style="text-align:center;font-size:13px;color:#66627f;padding:0 14px 22px">Developed by <strong>Sumon Chakroborty</strong></footer>
 <script src="https://accounts.google.com/gsi/client" async></script>
 <script>
 // এখানে আপনার OAuth Client ID বসান
@@ -59,7 +63,7 @@ const NAME='দোকানের হিসাব (অ্যাপ)';
 const $=id=>document.getElementById(id);
 const labels={sale:'বিক্রয়',purchase:'মালামাল ক্রয়',supplier:'সাপ্লায়ার বিল',expense:'খরচ'};
 const HEAD=['id','তারিখ','ধরন','বিবরণ','টাকা','পরিবর্তনের সময়','মোছা'];
-let token='',email=localStorage.getItem('dokanUser')||'',recs={},client,syncing=false,again=false;
+let synced=false,token='',email=localStorage.getItem('dokanUser')||'',recs={},client,syncing=false,again=false;
 const money=n=>'৳ '+Number(n||0).toLocaleString('bn-BD',{maximumFractionDigits:2});
 const say=t=>$('status').textContent=t;
 const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
@@ -68,7 +72,12 @@ const load=()=>recs=JSON.parse(localStorage.getItem(key())||'{}');
 const store=()=>localStorage.setItem(key(),JSON.stringify(recs));
 const put=r=>{r.updated=Date.now();recs[r.id]=r};
 const live=()=>Object.values(recs).filter(r=>!r.deleted);
-function show(){$('gate').hidden=!!email;$('app').hidden=!email;if(email){load();render()}}
+function header(){
+  const s=email&&recs.shop;
+  $('title').textContent='🧾 '+(s?s.note+' - হিসাব':'আমার দোকানের হিসাব');
+  if(s)$('shopBox').hidden=true;else if(synced)$('shopBox').hidden=false;
+}
+function show(){$('gate').hidden=!!email;$('app').hidden=!email;if(email){load();render()}header()}
 function totals(day){
   const all=live(),dates=[...new Set(all.map(r=>r.date).concat(day))].sort();
   let cash=0;
@@ -89,6 +98,7 @@ function render(){
   $('stats').innerHTML=cards.map(c=>`<div class="stat" style="background:${c[2]}">${c[0]}<strong>${money(c[1])}</strong></div>`).join('');
   $('opening').value=t.opening;
   renderMonth();
+  header();
   $('listTitle').textContent=new Date(day+'T00:00').toLocaleDateString('bn-BD',{dateStyle:'long'})+' তারিখের লেনদেন';
   $('rows').innerHTML=live().filter(r=>r.date===day&&r.kind!=='opening').map(r=>`<tr><td>${labels[r.kind]}</td><td>${esc(r.note||'—')}</td><td>${money(r.amount)}</td><td><button class="warn" data-id="${esc(r.id)}">মুছুন</button></td></tr>`).join('')||'<tr><td>এই তারিখে কোনো লেনদেন নেই। উপরে যোগ করুন।</td></tr>';
 }
@@ -138,7 +148,7 @@ async function sync(){
     store();
     const values=[HEAD,...Object.values(recs).map(r=>[r.id,r.date,r.kind,r.note,r.amount,r.updated,r.deleted?'হ্যাঁ':''])];
     await api(base+'A1?valueInputOption=RAW',{method:'PUT',body:JSON.stringify({values})});
-    render();say(email+' • Drive-এ সংরক্ষিত ✓');
+    synced=true;render();say(email+' • Drive-এ সংরক্ষিত ✓');
   }catch(e){
     if(e.message.includes('404'))localStorage.removeItem(key()+':sheet');
     say('সিঙ্ক হয়নি, হিসাব ফোনে আছে। '+e.message);
@@ -165,8 +175,14 @@ $('month').onchange=()=>{if($('month').value)renderMonth()};
 $('day').onchange=()=>{if($('day').value){$('month').value=$('day').value.slice(0,7);render()}};
 $('login').onclick=signIn;
 $('sync').onclick=()=>token?sync():signIn();
-$('logout').onclick=()=>{localStorage.removeItem('dokanUser');token='';email='';recs={};show();say('সাইন আউট হয়েছে')};
+$('logout').onclick=()=>{localStorage.removeItem('dokanUser');token='';email='';recs={};synced=false;$('shopBox').hidden=true;$('shopName').value='';show();say('সাইন আউট হয়েছে')};
 $('open').onclick=()=>{const id=localStorage.getItem(key()+':sheet');id?window.open('https://docs.google.com/spreadsheets/d/'+id):say('আগে একবার সিঙ্ক করুন')};
+$('saveShop').onclick=()=>{
+  const name=$('shopName').value.trim();
+  if(!name){say('দোকানের নাম লিখুন');return}
+  put({id:'shop',date:'',kind:'shop',note:name,amount:0});$('shopBox').hidden=true;changed();
+};
+$('rename').onclick=()=>{$('shopName').value=recs.shop?recs.shop.note:'';$('shopBox').hidden=false;$('shopName').focus()};
 $('add').onclick=()=>{
   const amount=Number($('amount').value);
   if(!(amount>0)){say('সঠিক টাকার পরিমাণ লিখুন');return}
@@ -189,7 +205,8 @@ $('file').onchange=async()=>{
         if(v.items){ // আগের অ্যাপের ব্যাকআপ
           if(v.opening)put({id:'open-'+k,date:k,kind:'opening',note:'',amount:Number(v.opening)});
           v.items.forEach((x,i)=>{if(labels[x.kind])put({id:`old-${k}-${i}`,date:k,kind:x.kind,note:x.note||'',amount:Number(x.amount)})});
-        }else if(v.date&&(labels[v.kind]||v.kind==='opening'))put({...v,amount:Number(v.amount)});
+        }else if(v.kind==='shop')put({...v});
+        else if(v.date&&(labels[v.kind]||v.kind==='opening'))put({...v,amount:Number(v.amount)});
       }
       changed();
     }
