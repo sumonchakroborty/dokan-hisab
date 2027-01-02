@@ -40,6 +40,7 @@ table{width:100%;border-collapse:collapse;font-size:13px}td{padding:9px 4px;bord
 <section class="grid" id="stats"></section>
 <section class="panel"><h2>নতুন লেনদেন</h2>
 <label for="kind">ধরন</label><select id="kind"><option value="sale">বিক্রয়</option><option value="purchase">মালামাল ক্রয় (নগদ)</option><option value="supplier">সাপ্লায়ার বিল প্রদান</option><option value="expense">অন্যান্য খরচ</option></select>
+<div id="catBox" hidden><label for="cat">খরচের খাত</label><select id="cat"><option>দোকান ভাড়া</option><option>বিদ্যুৎ বিল</option><option>কর্মচারীর বেতন</option><option value="">অন্যান্য</option></select></div>
 <label for="amount">টাকার পরিমাণ</label><input type="number" id="amount" min="0.01" step="0.01" inputmode="decimal">
 <label for="note">বিবরণ</label><input id="note">
 <button class="primary" id="add">হিসাব সংরক্ষণ করুন</button>
@@ -47,6 +48,7 @@ table{width:100%;border-collapse:collapse;font-size:13px}td{padding:9px 4px;bord
 <section class="panel"><h2>📊 মাসিক হিসাব</h2>
 <label for="month">মাস</label><input type="month" id="month">
 <section class="grid" id="mstats"></section>
+<h2 style="margin-top:14px">খাত অনুযায়ী খরচ</h2><table><tbody id="crows"></tbody></table>
 <div style="overflow-x:auto"><table><thead><tr><td>তারিখ</td><td>বিক্রয়</td><td>খরচ</td><td>লাভ / লস</td></tr></thead><tbody id="mrows"></tbody></table></div></section>
 <section class="panel"><h2 id="listTitle"></h2><table><tbody id="rows"></tbody></table>
 <div class="row"><button id="export">ব্যাকআপ ডাউনলোড</button><button id="importBtn">ব্যাকআপ ফেরত আনুন</button><button class="warn" id="clear">এই তারিখের লেনদেন মুছুন</button></div>
@@ -111,11 +113,16 @@ function renderMonth(){
   const m=$('month').value,all=live().filter(r=>r.date.startsWith(m+'-')&&r.kind!=='opening'),t=sum(all);
   const cards=[['মোট বিক্রয়',t.sale,'#08805b'],['আয় (বিক্রয়ের ১০%)',t.income,'#0f6fa8'],['মোট খরচ',t.expense,'#8a3f3f'],['নিট লাভ (আয় − খরচ)',t.net,'#6243c2'],['মালামাল ক্রয়',t.purchase,'#a9520e'],['সাপ্লায়ার বিল',t.supplier,'#b93a62']];
   $('mstats').innerHTML=cards.map(c=>`<div class="stat" style="background:${c[2]}">${c[0]}<strong>${money(c[1])}</strong></div>`).join('');
+  const cats={'দোকান ভাড়া':0,'বিদ্যুৎ বিল':0,'কর্মচারীর বেতন':0,'অন্যান্য':0};
+  all.filter(r=>r.kind==='expense').forEach(r=>cats[catOf(r.note.normalize('NFC'))]+=r.amount);
+  $('crows').innerHTML=Object.entries(cats).map(([k,v])=>`<tr><td>${k}</td><td>${money(v)}</td></tr>`).join('');
   $('mrows').innerHTML=[...new Set(all.map(r=>r.date))].sort().map(d=>{
     const x=sum(all.filter(r=>r.date===d));
     return`<tr><td>${new Date(d+'T00:00').toLocaleDateString('bn-BD',{day:'numeric',month:'short'})}</td><td>${money(x.sale)}</td><td>${money(x.expense)}</td><td style="color:${x.net<0?'#c0262d':'#137a3a'}">${x.net<0?'লস ':x.net>0?'লাভ ':''}${money(Math.abs(x.net))}</td></tr>`;
   }).join('')||'<tr><td colspan="4">এই মাসে কোনো লেনদেন নেই।</td></tr>';
 }
+// বিবরণের লেখা দেখে খাত ঠিক করা হয়, তাই পুরোনো হিসাবও ধরা পড়ে
+const catOf=s=>/ভা(\u09DC|\u09A1\u09BC)া/.test(s)?'দোকান ভাড়া':/বিদ্যুৎ|বিদ্যুত|কারেন্ট/.test(s)?'বিদ্যুৎ বিল':/বেতন/.test(s)?'কর্মচারীর বেতন':'অন্যান্য';
 function changed(){store();render();sync()}
 async function api(url,opt={}){
   const res=await fetch(url,{...opt,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'}});
@@ -183,10 +190,11 @@ $('saveShop').onclick=()=>{
   put({id:'shop',date:'',kind:'shop',note:name,amount:0});$('shopBox').hidden=true;changed();
 };
 $('rename').onclick=()=>{$('shopName').value=recs.shop?recs.shop.note:'';$('shopBox').hidden=false;$('shopName').focus()};
+$('kind').onchange=()=>$('catBox').hidden=$('kind').value!=='expense';
 $('add').onclick=()=>{
   const amount=Number($('amount').value);
   if(!(amount>0)){say('সঠিক টাকার পরিমাণ লিখুন');return}
-  put({id:crypto.randomUUID(),date:$('day').value,kind:$('kind').value,note:$('note').value.trim(),amount});
+  put({id:crypto.randomUUID(),date:$('day').value,kind:$('kind').value,note:[$('kind').value==='expense'?$('cat').value:'',$('note').value.trim()].filter(Boolean).join(' - '),amount});
   $('amount').value=$('note').value='';changed();
 };
 $('opening').onchange=()=>{
